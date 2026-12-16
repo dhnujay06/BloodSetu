@@ -27,7 +27,7 @@ export async function GET() {
   if (!user.roles.includes("blood_bank_admin") && !user.roles.includes("hospital_admin")) {
     return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   }
-  return NextResponse.json({ ok: true, ...getInstitutionDashboardData(user.id) });
+  return NextResponse.json({ ok: true, ...(await getInstitutionDashboardData(user.id)) });
 }
 
 export async function POST(req: NextRequest) {
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid inventory input" }, { status: 400 });
   }
 
-  const res = addOrUpdateBloodInventory(user, parsed.data);
+  const res = await addOrUpdateBloodInventory(user, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 403 });
   return NextResponse.json(res, { status: parsed.data.inventoryId ? 200 : 201 });
 }
@@ -62,7 +62,7 @@ export async function DELETE(req: NextRequest) {
   const inventoryId = searchParams.get("inventoryId");
   if (!inventoryId) return NextResponse.json({ ok: false, error: "inventoryId is required" }, { status: 400 });
 
-  const res = removeExpiredInventory(user, inventoryId);
+  const res = await removeExpiredInventory(user, inventoryId);
   if (!res.ok) return NextResponse.json(res, { status: 403 });
   return NextResponse.json(res);
 }

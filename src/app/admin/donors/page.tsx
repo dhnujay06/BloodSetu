@@ -4,8 +4,8 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 
 export const dynamic = "force-dynamic";
 
-export default function AdminDonorsPage() {
-  const data = getAdminDashboardData();
+export default async function AdminDonorsPage() {
+  const data = await getAdminDashboardData();
   const donors = data.donors as Array<Record<string, unknown>>;
 
   return (

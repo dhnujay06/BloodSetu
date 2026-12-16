@@ -28,6 +28,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid report" }, { status: 400 });
   }
 
-  const res = submitComplaint(user, parsed.data);
+  const res = await submitComplaint(user, parsed.data);
   return NextResponse.json(res, { status: 201 });
 }

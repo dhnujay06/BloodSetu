@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid entry" }, { status: 400 });
   }
 
-  const res = addDonorHistoryEntry(user.id, parsed.data);
+  const res = await addDonorHistoryEntry(user.id, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 400 });
   return NextResponse.json(res, { status: 201 });
 }

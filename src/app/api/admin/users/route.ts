@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Invalid payload" }, { status: 400 });
   }
 
-  const res = suspendOrUnsuspendUser(user, parsed.data);
+  const res = await suspendOrUnsuspendUser(user, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 400 });
   return NextResponse.json(res);
 }

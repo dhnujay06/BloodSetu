@@ -7,5 +7,5 @@ export async function GET() {
   if (!user.roles.includes("super_admin")) {
     return NextResponse.json({ ok: false, error: "Forbidden: Super Admin access required." }, { status: 403 });
   }
-  return NextResponse.json({ ok: true, ...getAdminDashboardData() });
+  return NextResponse.json({ ok: true, ...(await getAdminDashboardData()) });
 }

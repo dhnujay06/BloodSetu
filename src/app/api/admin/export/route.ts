@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const report = searchParams.get("report") || "requests";
-  const data = getAdminDashboardData();
+  const data = await getAdminDashboardData();
 
   const dataset =
     report === "blood_banks"

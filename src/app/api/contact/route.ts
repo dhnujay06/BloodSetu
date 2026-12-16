@@ -22,5 +22,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid contact form" }, { status: 400 });
   }
 
-  return NextResponse.json(submitPublicContactMessage(parsed.data), { status: 201 });
+  return NextResponse.json(await submitPublicContactMessage(parsed.data), { status: 201 });
 }

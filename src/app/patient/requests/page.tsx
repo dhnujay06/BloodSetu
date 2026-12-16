@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PatientRequestsPage() {
   const user = await requireAuthenticatedUser();
-  const data = getPatientDashboardData(user.id);
+  const data = await getPatientDashboardData(user.id);
   const requests = data.requests as Array<{
     id: string;
     request_code: string;

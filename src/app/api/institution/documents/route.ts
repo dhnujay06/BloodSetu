@@ -42,12 +42,13 @@ export async function POST(req: NextRequest) {
       });
     }
   } else {
-    const uploadDir = path.join(process.cwd(), "uploads", "institution-documents", user.id);
+    const baseDir = process.env.VERCEL ? "/tmp" : process.cwd();
+    const uploadDir = path.join(baseDir, "uploads", "institution-documents", user.id);
     fs.mkdirSync(uploadDir, { recursive: true });
     fs.writeFileSync(path.join(uploadDir, `${crypto.randomUUID()}-${safeName}`), buffer);
   }
 
-  const saved = saveInstitutionDocumentMetadata(user, {
+  const saved = await saveInstitutionDocumentMetadata(user, {
     documentType,
     fileName: safeName,
     storagePath: storageKey,

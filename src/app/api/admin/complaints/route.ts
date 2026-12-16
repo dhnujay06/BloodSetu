@@ -18,6 +18,6 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Invalid payload" }, { status: 400 });
 
   return NextResponse.json(
-    resolveComplaint(user, parsed.data.complaintId, parsed.data.status, parsed.data.resolutionNotes)
+    await resolveComplaint(user, parsed.data.complaintId, parsed.data.status, parsed.data.resolutionNotes)
   );
 }

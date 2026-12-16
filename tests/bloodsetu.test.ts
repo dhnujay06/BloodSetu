@@ -101,7 +101,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
       emergencyAlertConsent: true,
     });
 
-    const donors = searchPublicDonors({ bloodGroup: "O-", state: "Maharashtra", availableOnly: true });
+    const donors = await searchPublicDonors({ bloodGroup: "O-", state: "Maharashtra", availableOnly: true });
     expect(donors.length).toBeGreaterThanOrEqual(1);
     const serialized = JSON.stringify(donors);
     expect(serialized).not.toContain("9811223344");
@@ -139,7 +139,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
     };
 
     // Unverified blood bank cannot publish stock
-    const blockedAdd = addOrUpdateBloodInventory(bankUser, {
+    const blockedAdd = await addOrUpdateBloodInventory(bankUser, {
       bloodGroup: "AB+",
       componentId: STANDARD_BLOOD_COMPONENTS[0].id,
       availableUnits: 5,
@@ -156,7 +156,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
       preferred_language: "en",
       is_demo_data: true,
     };
-    const unauthorizedVerify = verifyOrRejectInstitution(patientUser, {
+    const unauthorizedVerify = await verifyOrRejectInstitution(patientUser, {
       institutionType: "blood_bank",
       institutionId: instReg.institutionId,
       status: "verified",
@@ -173,7 +173,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
       preferred_language: "en",
       is_demo_data: true,
     };
-    const verified = verifyOrRejectInstitution(adminUser, {
+    const verified = await verifyOrRejectInstitution(adminUser, {
       institutionType: "blood_bank",
       institutionId: instReg.institutionId,
       status: "verified",
@@ -181,7 +181,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
     expect(verified.ok).toBe(true);
 
     // Now verified blood bank CAN publish stock
-    const added = addOrUpdateBloodInventory(bankUser, {
+    const added = await addOrUpdateBloodInventory(bankUser, {
       bloodGroup: "AB+",
       componentId: STANDARD_BLOOD_COMPONENTS[0].id,
       availableUnits: 7,
@@ -190,14 +190,14 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
     expect(added.ok).toBe(true);
 
     // Search finds the newly added stock
-    const searchRes = searchBloodInventory({ bloodGroup: "AB+", state: "Maharashtra", district: "Pune" });
+    const searchRes = await searchBloodInventory({ bloodGroup: "AB+", state: "Maharashtra", district: "Pune" });
     expect(searchRes.some((r) => r.centreName === "Pune Life Blood Bank" && r.availableUnits === 7)).toBe(true);
 
     // Another blood bank admin CANNOT edit Pune Life Blood Bank's inventory
     const otherBankLogin = await loginWithPassword("bank@demo.bloodsetu.in", "BloodSetu@Bank1");
     expect(otherBankLogin.ok).toBe(true);
     if (otherBankLogin.ok && added.ok) {
-      const crossEdit = addOrUpdateBloodInventory(otherBankLogin.user, {
+      const crossEdit = await addOrUpdateBloodInventory(otherBankLogin.user, {
         inventoryId: added.inventoryId,
         bloodGroup: "AB+",
         componentId: STANDARD_BLOOD_COMPONENTS[0].id,
@@ -244,16 +244,16 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
     });
     expect(resp.ok).toBe(true);
 
-    const details = getEmergencyRequestDetails(patientLogin.user, req.requestId);
+    const details = await getEmergencyRequestDetails(patientLogin.user, req.requestId);
     expect(details?.request.status).toBe("Donor Responded");
     expect(details?.timeline.length).toBeGreaterThanOrEqual(4);
 
     // Consent-based chat works between patient and donor
-    const convs = listUserConversations(patientLogin.user) as Array<{ id: string; request_id: string }>;
+    const convs = (await listUserConversations(patientLogin.user)) as Array<{ id: string; request_id: string }>;
     const reqConv = convs.find((c) => c.request_id === req.requestId);
     expect(reqConv).toBeDefined();
     if (reqConv) {
-      const msgRes = sendChatMessage(patientLogin.user, reqConv.id, "Thank you, please meet at Blood Bank Reception.");
+      const msgRes = await sendChatMessage(patientLogin.user, reqConv.id, "Thank you, please meet at Blood Bank Reception.");
       expect(msgRes.ok).toBe(true);
     }
 
@@ -319,8 +319,8 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
     expect(donorReg.ok).toBe(true);
     if (!donorReg.ok) return;
 
-    updateDonorSettings(donorReg.userId, { isAvailable: false, emergencyAlertConsent: false });
-    const afterOff = searchPublicDonors({ bloodGroup: "B-", state: "Rajasthan", availableOnly: true });
+    await updateDonorSettings(donorReg.userId, { isAvailable: false, emergencyAlertConsent: false });
+    const afterOff = await searchPublicDonors({ bloodGroup: "B-", state: "Rajasthan", availableOnly: true });
     expect(afterOff.length).toBe(0);
 
     await deactivateOrDeleteOwnAccount(donorReg.userId);
@@ -337,7 +337,7 @@ describe("BloodSetu Full-Stack Core Flows & Security", () => {
       preferred_language: "en",
       is_demo_data: true,
     };
-    const selfSuspend = suspendOrUnsuspendUser(adminUser, {
+    const selfSuspend = await suspendOrUnsuspendUser(adminUser, {
       targetUserId: adminUser.id,
       suspend: true,
     });

@@ -17,7 +17,7 @@ export default async function PatientDashboardPage({
   searchParams: Promise<{ conversationId?: string }>;
 }) {
   const user = await requireAuthenticatedUser();
-  const data = getPatientDashboardData(user.id);
+  const data = await getPatientDashboardData(user.id);
   const sp = await searchParams;
 
   const requests = data.requests as Array<{

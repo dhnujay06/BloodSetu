@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Invalid verification payload" }, { status: 400 });
   }
 
-  const res = verifyOrRejectInstitution(user, parsed.data);
+  const res = await verifyOrRejectInstitution(user, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 403 });
   return NextResponse.json(res);
 }

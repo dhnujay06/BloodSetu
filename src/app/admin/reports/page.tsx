@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
-export default function AdminReportsPage() {
-  const data = getAdminDashboardData();
+export default async function AdminReportsPage() {
+  const data = await getAdminDashboardData();
   const m = data.metrics;
   const demand = data.bloodGroupDemand as Array<{ blood_group: string; request_count: number; total_units: number }>;
 

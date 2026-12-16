@@ -21,7 +21,7 @@ export async function GET(
   if (!user) return NextResponse.json({ ok: false, error: "Authentication required" }, { status: 401 });
 
   const { id } = await context.params;
-  const details = getEmergencyRequestDetails(user, id);
+  const details = await getEmergencyRequestDetails(user, id);
   if (!details) return NextResponse.json({ ok: false, error: "Request not found or unauthorized" }, { status: 404 });
 
   return NextResponse.json({ ok: true, ...details });

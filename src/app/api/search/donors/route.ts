@@ -3,7 +3,7 @@ import { searchPublicDonors } from "@/lib/db";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const donors = searchPublicDonors({
+  const donors = await searchPublicDonors({
     bloodGroup: searchParams.get("bloodGroup") || undefined,
     state: searchParams.get("state") || undefined,
     district: searchParams.get("district") || undefined,

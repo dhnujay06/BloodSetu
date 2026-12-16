@@ -6,7 +6,7 @@ import { createEmergencyRequestSchema } from "@/lib/security/validation";
 export async function GET() {
   const user = await getCurrentSessionUser();
   if (!user) return NextResponse.json({ ok: false, error: "Authentication required" }, { status: 401 });
-  const data = getPatientDashboardData(user.id);
+  const data = await getPatientDashboardData(user.id);
   return NextResponse.json({ ok: true, requests: data.requests });
 }
 

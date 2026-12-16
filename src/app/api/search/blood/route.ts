@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const unitsRaw = searchParams.get("unitsRequired");
   const distRaw = searchParams.get("maxDistanceKm");
 
-  const results = searchBloodInventory({
+  const results = await searchBloodInventory({
     bloodGroup,
     componentCode,
     state,
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     results,
-    components: listBloodComponents(),
+    components: await listBloodComponents(),
     disclaimer:
       "Reported stock may differ from real-time clinical availability. Confirm directly with the verified blood centre before travelling.",
   });

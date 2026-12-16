@@ -5,8 +5,8 @@ import { formatIndianDateTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-export default function AdminAuditLogsPage() {
-  const data = getAdminDashboardData();
+export default async function AdminAuditLogsPage() {
+  const data = await getAdminDashboardData();
   const logs = data.auditLogs as Array<Record<string, unknown>>;
 
   return (

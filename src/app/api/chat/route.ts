@@ -24,12 +24,12 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const conversationId = searchParams.get("conversationId");
   if (conversationId) {
-    const data = getConversationMessages(user, conversationId);
+    const data = await getConversationMessages(user, conversationId);
     if (!data) return NextResponse.json({ ok: false, error: "Not found or unauthorized" }, { status: 404 });
     return NextResponse.json({ ok: true, ...data });
   }
 
-  return NextResponse.json({ ok: true, conversations: listUserConversations(user) });
+  return NextResponse.json({ ok: true, conversations: await listUserConversations(user) });
 }
 
 export async function POST(req: NextRequest) {
@@ -44,19 +44,19 @@ export async function POST(req: NextRequest) {
     if (!parsed.data.bloodBankId) {
       return NextResponse.json({ ok: false, error: "bloodBankId required" }, { status: 400 });
     }
-    const res = startOrGetBloodBankConversation(user, parsed.data.bloodBankId, parsed.data.requestId);
+    const res = await startOrGetBloodBankConversation(user, parsed.data.bloodBankId, parsed.data.requestId);
     return NextResponse.json(res, { status: res.ok ? 200 : 404 });
   }
 
   if (parsed.data.action === "block") {
     if (!parsed.data.conversationId) return NextResponse.json({ ok: false, error: "conversationId required" }, { status: 400 });
-    return NextResponse.json(blockChatConversation(user, parsed.data.conversationId));
+    return NextResponse.json(await blockChatConversation(user, parsed.data.conversationId));
   }
 
   if (!parsed.data.conversationId || !parsed.data.body) {
     return NextResponse.json({ ok: false, error: "conversationId and message body required" }, { status: 400 });
   }
-  const res = sendChatMessage(user, parsed.data.conversationId, parsed.data.body);
+  const res = await sendChatMessage(user, parsed.data.conversationId, parsed.data.body);
   if (!res.ok) return NextResponse.json(res, { status: 403 });
   return NextResponse.json(res, { status: 201 });
 }

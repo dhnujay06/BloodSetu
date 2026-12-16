@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid charge input" }, { status: 400 });
   }
 
-  const res = upsertProcessingCharge(user, parsed.data);
+  const res = await upsertProcessingCharge(user, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 400 });
   return NextResponse.json(res);
 }

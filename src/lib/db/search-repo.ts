@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { getSqliteDb } from "@/lib/db/sqlite";
 import { findCoordinatesForLocation, haversineDistanceKm } from "@/lib/constants/india-locations";
+import { createSupabaseAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/clients";
 import type { PublicDonorSummary } from "@/types/database";
+
+function sbAdmin() {
+  return isSupabaseAdminConfigured() ? createSupabaseAdminClient() : null;
+}
 
 export interface BloodSearchParams {
   bloodGroup?: string;
@@ -43,7 +48,14 @@ export interface BloodSearchResultRow {
   isDemoData: boolean;
 }
 
-function getStaleHoursSetting(): number {
+async function getStaleHoursSetting(): Promise<number> {
+  const sb = sbAdmin();
+  if (sb) {
+    const { data } = await sb.from("platform_settings").select("value").eq("key", "stock_stale_hours").maybeSingle();
+    const num = Number(data?.value);
+    return Number.isFinite(num) && num > 0 ? num : 24;
+  }
+
   const db = getSqliteDb();
   const row = db
     .prepare("SELECT value FROM platform_settings WHERE key = 'stock_stale_hours'")
@@ -57,11 +69,114 @@ function getStaleHoursSetting(): number {
   }
 }
 
-export function searchBloodInventory(params: BloodSearchParams): BloodSearchResultRow[] {
-  const db = getSqliteDb();
-  const staleHours = getStaleHoursSetting();
+export async function searchBloodInventory(params: BloodSearchParams): Promise<BloodSearchResultRow[]> {
+  const staleHours = await getStaleHoursSetting();
   const staleCutoffMs = Date.now() - staleHours * 60 * 60 * 1000;
+  const refCoords = findCoordinatesForLocation(params.state, params.district);
+  const sb = sbAdmin();
 
+  let mapped: BloodSearchResultRow[] = [];
+
+  if (sb) {
+    let query = sb
+      .from("blood_inventory")
+      .select(
+        `id, blood_bank_id, blood_group, component_id, available_units, availability_status, confirmation_type, last_confirmed_at, is_demo_data, processing_status,
+         blood_banks!inner(id, centre_name, centre_type, verification_status, full_address, city, district, state, pincode, official_phone, latitude, longitude, deleted_at),
+         blood_components!inner(id, code, name)`
+      )
+      .is("deleted_at", null)
+      .neq("availability_status", "expired")
+      .neq("processing_status", "expired")
+      .eq("blood_banks.verification_status", "verified")
+      .is("blood_banks.deleted_at", null);
+
+    if (params.bloodGroup && params.bloodGroup !== "ALL") query = query.eq("blood_group", params.bloodGroup);
+    if (params.unitsRequired && params.unitsRequired > 0) query = query.gte("available_units", params.unitsRequired);
+
+    const { data: rows } = await query;
+    const { data: charges } = await sb.from("processing_charges").select("blood_bank_id, component_id, applicable_charge_inr, last_verified_date");
+
+    const chargeMap = new Map<string, { charge: number; date: string }>();
+    for (const c of charges ?? []) {
+      chargeMap.set(`${c.blood_bank_id}:${c.component_id}`, {
+        charge: Number(c.applicable_charge_inr),
+        date: String(c.last_verified_date),
+      });
+    }
+
+    mapped = (rows ?? [])
+      .map((r) => {
+        const bb = r.blood_banks as unknown as Record<string, unknown>;
+        const bc = r.blood_components as unknown as Record<string, unknown>;
+        if (params.componentCode && params.componentCode !== "ALL" && bc.code !== params.componentCode) return null;
+        if (params.state && params.state !== "ALL" && String(bb.state).toLowerCase() !== params.state.toLowerCase()) return null;
+        if (params.district && params.district !== "ALL" && String(bb.district).toLowerCase() !== params.district.toLowerCase()) return null;
+        if (params.cityOrPincode && params.cityOrPincode.trim()) {
+          const q = params.cityOrPincode.trim().toLowerCase();
+          const hit =
+            String(bb.city).toLowerCase().includes(q) ||
+            String(bb.pincode).includes(q) ||
+            String(bb.district).toLowerCase().includes(q);
+          if (!hit) return null;
+        }
+
+        const lat = bb.latitude != null ? Number(bb.latitude) : null;
+        const lng = bb.longitude != null ? Number(bb.longitude) : null;
+        const distanceKm = refCoords && lat != null && lng != null ? haversineDistanceKm(refCoords.lat, refCoords.lng, lat, lng) : null;
+        const confirmedMs = Date.parse(String(r.last_confirmed_at));
+        const isOutdated = Number.isNaN(confirmedMs) ? true : confirmedMs < staleCutoffMs;
+        const chargeInfo = chargeMap.get(`${bb.id}:${bc.id}`);
+
+        return {
+          inventoryId: String(r.id),
+          bloodBankId: String(bb.id),
+          centreName: String(bb.centre_name),
+          centreType: String(bb.centre_type),
+          verificationStatus: String(bb.verification_status),
+          fullAddress: String(bb.full_address),
+          city: String(bb.city),
+          district: String(bb.district),
+          state: String(bb.state),
+          pincode: String(bb.pincode),
+          officialPhone: String(bb.official_phone),
+          latitude: lat,
+          longitude: lng,
+          distanceKm,
+          bloodGroup: String(r.blood_group),
+          componentId: String(bc.id),
+          componentCode: String(bc.code),
+          componentName: String(bc.name),
+          availableUnits: Number(r.available_units),
+          availabilityStatus: String(r.availability_status),
+          confirmationType: r.confirmation_type as "reported" | "verified_realtime_update",
+          lastConfirmedAt: String(r.last_confirmed_at),
+          isOutdated,
+          applicableChargeInr: chargeInfo?.charge ?? null,
+          chargeVerifiedDate: chargeInfo?.date ?? null,
+          isDemoData: Boolean(r.is_demo_data),
+        } satisfies BloodSearchResultRow;
+      })
+      .filter((x): x is BloodSearchResultRow => x !== null)
+      .filter((item) => (!params.maxDistanceKm || item.distanceKm == null ? true : item.distanceKm <= params.maxDistanceKm))
+      .sort((a, b) => Date.parse(b.lastConfirmedAt) - Date.parse(a.lastConfirmedAt));
+
+    if (params.userId) {
+      await sb.from("search_history").insert({
+        user_id: params.userId,
+        blood_group: params.bloodGroup ?? null,
+        component_code: params.componentCode ?? null,
+        state: params.state ?? null,
+        district: params.district ?? null,
+        city_or_pincode: params.cityOrPincode ?? null,
+        units_requested: params.unitsRequired ?? null,
+        results_count: mapped.length,
+      });
+    }
+    return mapped;
+  }
+
+  const db = getSqliteDb();
   const conditions: string[] = [
     "bb.verification_status = 'verified'",
     "bb.deleted_at IS NULL",
@@ -99,30 +214,12 @@ export function searchBloodInventory(params: BloodSearchParams): BloodSearchResu
 
   const sql = `
     SELECT
-      bi.id as inventory_id,
-      bb.id as blood_bank_id,
-      bb.centre_name,
-      bb.centre_type,
-      bb.verification_status,
-      bb.full_address,
-      bb.city,
-      bb.district,
-      bb.state,
-      bb.pincode,
-      bb.official_phone,
-      bb.latitude,
-      bb.longitude,
-      bi.blood_group,
-      bc.id as component_id,
-      bc.code as component_code,
-      bc.name as component_name,
-      bi.available_units,
-      bi.availability_status,
-      bi.confirmation_type,
-      bi.last_confirmed_at,
-      bi.is_demo_data,
-      pc.applicable_charge_inr,
-      pc.last_verified_date as charge_verified_date
+      bi.id as inventory_id, bb.id as blood_bank_id, bb.centre_name, bb.centre_type,
+      bb.verification_status, bb.full_address, bb.city, bb.district, bb.state, bb.pincode,
+      bb.official_phone, bb.latitude, bb.longitude, bi.blood_group,
+      bc.id as component_id, bc.code as component_code, bc.name as component_name,
+      bi.available_units, bi.availability_status, bi.confirmation_type, bi.last_confirmed_at,
+      bi.is_demo_data, pc.applicable_charge_inr, pc.last_verified_date as charge_verified_date
     FROM blood_inventory bi
     JOIN blood_banks bb ON bb.id = bi.blood_bank_id
     JOIN blood_components bc ON bc.id = bi.component_id
@@ -131,79 +228,46 @@ export function searchBloodInventory(params: BloodSearchParams): BloodSearchResu
     ORDER BY bi.confirmation_type DESC, bi.last_confirmed_at DESC, bi.available_units DESC
   `;
 
-  const rows = db.prepare(sql).all(...args) as Array<{
-    inventory_id: string;
-    blood_bank_id: string;
-    centre_name: string;
-    centre_type: string;
-    verification_status: string;
-    full_address: string;
-    city: string;
-    district: string;
-    state: string;
-    pincode: string;
-    official_phone: string;
-    latitude: number | null;
-    longitude: number | null;
-    blood_group: string;
-    component_id: string;
-    component_code: string;
-    component_name: string;
-    available_units: number;
-    availability_status: string;
-    confirmation_type: "reported" | "verified_realtime_update";
-    last_confirmed_at: string;
-    is_demo_data: number;
-    applicable_charge_inr: number | null;
-    charge_verified_date: string | null;
-  }>;
+  const rows = db.prepare(sql).all(...args) as Array<Record<string, unknown>>;
 
-  const refCoords = findCoordinatesForLocation(params.state, params.district);
-
-  const mapped: BloodSearchResultRow[] = rows
+  mapped = rows
     .map((r) => {
-      const distanceKm =
-        refCoords && r.latitude != null && r.longitude != null
-          ? haversineDistanceKm(refCoords.lat, refCoords.lng, r.latitude, r.longitude)
-          : null;
-      const confirmedMs = Date.parse(r.last_confirmed_at);
+      const lat = r.latitude != null ? Number(r.latitude) : null;
+      const lng = r.longitude != null ? Number(r.longitude) : null;
+      const distanceKm = refCoords && lat != null && lng != null ? haversineDistanceKm(refCoords.lat, refCoords.lng, lat, lng) : null;
+      const confirmedMs = Date.parse(String(r.last_confirmed_at));
       const isOutdated = Number.isNaN(confirmedMs) ? true : confirmedMs < staleCutoffMs;
 
       return {
-        inventoryId: r.inventory_id,
-        bloodBankId: r.blood_bank_id,
-        centreName: r.centre_name,
-        centreType: r.centre_type,
-        verificationStatus: r.verification_status,
-        fullAddress: r.full_address,
-        city: r.city,
-        district: r.district,
-        state: r.state,
-        pincode: r.pincode,
-        officialPhone: r.official_phone,
-        latitude: r.latitude,
-        longitude: r.longitude,
+        inventoryId: String(r.inventory_id),
+        bloodBankId: String(r.blood_bank_id),
+        centreName: String(r.centre_name),
+        centreType: String(r.centre_type),
+        verificationStatus: String(r.verification_status),
+        fullAddress: String(r.full_address),
+        city: String(r.city),
+        district: String(r.district),
+        state: String(r.state),
+        pincode: String(r.pincode),
+        officialPhone: String(r.official_phone),
+        latitude: lat,
+        longitude: lng,
         distanceKm,
-        bloodGroup: r.blood_group,
-        componentId: r.component_id,
-        componentCode: r.component_code,
-        componentName: r.component_name,
-        availableUnits: r.available_units,
-        availabilityStatus: r.availability_status,
-        confirmationType: r.confirmation_type,
-        lastConfirmedAt: r.last_confirmed_at,
+        bloodGroup: String(r.blood_group),
+        componentId: String(r.component_id),
+        componentCode: String(r.component_code),
+        componentName: String(r.component_name),
+        availableUnits: Number(r.available_units),
+        availabilityStatus: String(r.availability_status),
+        confirmationType: r.confirmation_type as "reported" | "verified_realtime_update",
+        lastConfirmedAt: String(r.last_confirmed_at),
         isOutdated,
-        applicableChargeInr: r.applicable_charge_inr,
-        chargeVerifiedDate: r.charge_verified_date,
+        applicableChargeInr: r.applicable_charge_inr != null ? Number(r.applicable_charge_inr) : null,
+        chargeVerifiedDate: r.charge_verified_date ? String(r.charge_verified_date) : null,
         isDemoData: Boolean(r.is_demo_data),
       };
     })
-    .filter((item) => {
-      if (params.maxDistanceKm && item.distanceKm != null) {
-        return item.distanceKm <= params.maxDistanceKm;
-      }
-      return true;
-    });
+    .filter((item) => (!params.maxDistanceKm || item.distanceKm == null ? true : item.distanceKm <= params.maxDistanceKm));
 
   if (params.userId) {
     db.prepare(`
@@ -225,7 +289,29 @@ export function searchBloodInventory(params: BloodSearchParams): BloodSearchResu
   return mapped;
 }
 
-export function listVerifiedBloodBanks(filters?: { state?: string; district?: string; search?: string }) {
+export async function listVerifiedBloodBanks(filters?: { state?: string; district?: string; search?: string }) {
+  const sb = sbAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from("blood_banks")
+      .select(
+        "id, centre_name, centre_type, licence_number, contact_person, official_phone, official_email, full_address, city, district, state, pincode, latitude, longitude, verification_status, operating_hours, is_demo_data, updated_at"
+      )
+      .eq("verification_status", "verified")
+      .is("deleted_at", null)
+      .order("centre_name", { ascending: true });
+
+    return (data ?? []).filter((b) => {
+      if (filters?.state && filters.state !== "ALL" && b.state.toLowerCase() !== filters.state.toLowerCase()) return false;
+      if (filters?.district && filters.district !== "ALL" && b.district.toLowerCase() !== filters.district.toLowerCase()) return false;
+      if (filters?.search?.trim()) {
+        const q = filters.search.trim().toLowerCase();
+        return b.centre_name.toLowerCase().includes(q) || b.city.toLowerCase().includes(q) || b.pincode.includes(q);
+      }
+      return true;
+    });
+  }
+
   const db = getSqliteDb();
   const conditions = ["verification_status = 'verified'", "deleted_at IS NULL"];
   const args: string[] = [];
@@ -256,18 +342,83 @@ export function listVerifiedBloodBanks(filters?: { state?: string; district?: st
     .all(...args);
 }
 
-/**
- * Public Donor Finder — STRICT PRIVACY ENFORCEMENT:
- * Never returns donor mobile_number, email, full residential address, or exact coordinates.
- */
-export function searchPublicDonors(params: {
+export async function searchPublicDonors(params: {
   bloodGroup?: string;
   state?: string;
   district?: string;
   availableOnly?: boolean;
   rareOnly?: boolean;
   maxDistanceKm?: number;
-}): PublicDonorSummary[] {
+}): Promise<PublicDonorSummary[]> {
+  const refCoords = findCoordinatesForLocation(params.state, params.district);
+  const sb = sbAdmin();
+
+  if (sb) {
+    let query = sb
+      .from("donors")
+      .select(
+        `id, blood_group, blood_group_verified, rh_subtype, extended_phenotype, city, district, state, approx_area_label, approx_lat, approx_lng, medical_screening_note, is_demo_data,
+         profiles!inner(full_name, is_active, is_suspended, deleted_at),
+         donor_availability!inner(is_available, paused_until),
+         donor_consent!inner(emergency_alert_consent, directory_listing_consent, rare_registry_consent)`
+      )
+      .is("deleted_at", null)
+      .is("profiles.deleted_at", null)
+      .eq("profiles.is_active", true)
+      .eq("profiles.is_suspended", false)
+      .eq("donor_consent.directory_listing_consent", true);
+
+    if (params.bloodGroup && params.bloodGroup !== "ALL") query = query.eq("blood_group", params.bloodGroup);
+
+    const { data } = await query;
+    return (data ?? [])
+      .map((r): PublicDonorSummary | null => {
+        const p = r.profiles as unknown as Record<string, unknown>;
+        const da = r.donor_availability as unknown as Record<string, unknown>;
+        const dc = r.donor_consent as unknown as Record<string, unknown>;
+        if (params.state && params.state !== "ALL" && String(r.state).toLowerCase() !== params.state.toLowerCase()) return null;
+        if (params.district && params.district !== "ALL" && String(r.district).toLowerCase() !== params.district.toLowerCase()) return null;
+        const availableNow =
+          Boolean(da.is_available) && (!da.paused_until || Date.parse(String(da.paused_until)) <= Date.now());
+        if (params.availableOnly && !availableNow) return null;
+        if (params.rareOnly && !r.rh_subtype && !r.extended_phenotype) return null;
+
+        const initials = String(p.full_name)
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0]?.toUpperCase() ?? "")
+          .join(".");
+        const lat = r.approx_lat != null ? Number(r.approx_lat) : null;
+        const lng = r.approx_lng != null ? Number(r.approx_lng) : null;
+        const distanceKm = refCoords && lat != null && lng != null ? haversineDistanceKm(refCoords.lat, refCoords.lng, lat, lng) : null;
+        if (params.maxDistanceKm && distanceKm != null && distanceKm > params.maxDistanceKm) return null;
+
+        return {
+          donor_id: String(r.id),
+          display_initials: `${initials || "V.D"}.`,
+          blood_group: String(r.blood_group),
+          blood_group_verified: Boolean(r.blood_group_verified),
+          rh_subtype: r.rh_subtype ? String(r.rh_subtype) : null,
+          extended_phenotype: r.extended_phenotype ? String(r.extended_phenotype) : null,
+          city: String(r.city),
+          district: String(r.district),
+          state: String(r.state),
+          approx_area_label: r.approx_area_label ? String(r.approx_area_label) : null,
+          approx_lat: lat,
+          approx_lng: lng,
+          distance_km: distanceKm,
+          is_available: availableNow,
+          paused_until: da.paused_until ? String(da.paused_until) : null,
+          emergency_alert_consent: Boolean(dc.emergency_alert_consent),
+          rare_registry_consent: Boolean(dc.rare_registry_consent),
+          medical_screening_note: String(r.medical_screening_note),
+          is_demo_data: Boolean(r.is_demo_data),
+        };
+      })
+      .filter((x): x is PublicDonorSummary => x !== null);
+  }
+
   const db = getSqliteDb();
   const conditions = [
     "d.deleted_at IS NULL",
@@ -301,24 +452,11 @@ export function searchPublicDonors(params: {
   const rows = db
     .prepare(
       `SELECT
-        d.id as donor_id,
-        p.full_name,
-        d.blood_group,
-        d.blood_group_verified,
-        d.rh_subtype,
-        d.extended_phenotype,
-        d.city,
-        d.district,
-        d.state,
-        d.approx_area_label,
-        d.approx_lat,
-        d.approx_lng,
-        da.is_available,
-        da.paused_until,
-        dc.emergency_alert_consent,
-        dc.rare_registry_consent,
-        d.medical_screening_note,
-        d.is_demo_data
+        d.id as donor_id, p.full_name, d.blood_group, d.blood_group_verified,
+        d.rh_subtype, d.extended_phenotype, d.city, d.district, d.state,
+        d.approx_area_label, d.approx_lat, d.approx_lng, da.is_available,
+        da.paused_until, dc.emergency_alert_consent, dc.rare_registry_consent,
+        d.medical_screening_note, d.is_demo_data
       FROM donors d
       JOIN profiles p ON p.id = d.user_id
       JOIN donor_availability da ON da.donor_id = d.id
@@ -326,85 +464,95 @@ export function searchPublicDonors(params: {
       WHERE ${conditions.join(" AND ")}
       ORDER BY da.is_available DESC, d.blood_group_verified DESC`
     )
-    .all(...args) as Array<{
-    donor_id: string;
-    full_name: string;
-    blood_group: string;
-    blood_group_verified: number;
-    rh_subtype: string | null;
-    extended_phenotype: string | null;
-    city: string;
-    district: string;
-    state: string;
-    approx_area_label: string | null;
-    approx_lat: number | null;
-    approx_lng: number | null;
-    is_available: number;
-    paused_until: string | null;
-    emergency_alert_consent: number;
-    rare_registry_consent: number;
-    medical_screening_note: string;
-    is_demo_data: number;
-  }>;
-
-  const refCoords = findCoordinatesForLocation(params.state, params.district);
+    .all(...args) as Array<Record<string, unknown>>;
 
   return rows
     .map((r) => {
-      const initials = r.full_name
+      const initials = String(r.full_name)
         .split(/\s+/)
         .filter(Boolean)
         .slice(0, 2)
         .map((part) => part[0]?.toUpperCase() ?? "")
         .join(".");
-      const distanceKm =
-        refCoords && r.approx_lat != null && r.approx_lng != null
-          ? haversineDistanceKm(refCoords.lat, refCoords.lng, r.approx_lat, r.approx_lng)
-          : null;
+      const lat = r.approx_lat != null ? Number(r.approx_lat) : null;
+      const lng = r.approx_lng != null ? Number(r.approx_lng) : null;
+      const distanceKm = refCoords && lat != null && lng != null ? haversineDistanceKm(refCoords.lat, refCoords.lng, lat, lng) : null;
       return {
-        donor_id: r.donor_id,
+        donor_id: String(r.donor_id),
         display_initials: `${initials || "V.D"}.`,
-        blood_group: r.blood_group,
+        blood_group: String(r.blood_group),
         blood_group_verified: Boolean(r.blood_group_verified),
-        rh_subtype: r.rh_subtype,
-        extended_phenotype: r.extended_phenotype,
-        city: r.city,
-        district: r.district,
-        state: r.state,
-        approx_area_label: r.approx_area_label,
-        approx_lat: r.approx_lat,
-        approx_lng: r.approx_lng,
+        rh_subtype: r.rh_subtype ? String(r.rh_subtype) : null,
+        extended_phenotype: r.extended_phenotype ? String(r.extended_phenotype) : null,
+        city: String(r.city),
+        district: String(r.district),
+        state: String(r.state),
+        approx_area_label: r.approx_area_label ? String(r.approx_area_label) : null,
+        approx_lat: lat,
+        approx_lng: lng,
         distance_km: distanceKm,
-        is_available: Boolean(r.is_available) && (!r.paused_until || Date.parse(r.paused_until) <= Date.now()),
-        paused_until: r.paused_until,
+        is_available: Boolean(r.is_available) && (!r.paused_until || Date.parse(String(r.paused_until)) <= Date.now()),
+        paused_until: r.paused_until ? String(r.paused_until) : null,
         emergency_alert_consent: Boolean(r.emergency_alert_consent),
         rare_registry_consent: Boolean(r.rare_registry_consent),
-        medical_screening_note: r.medical_screening_note,
+        medical_screening_note: String(r.medical_screening_note),
         is_demo_data: Boolean(r.is_demo_data),
       };
     })
-    .filter((d) => {
-      if (params.maxDistanceKm && d.distance_km != null) {
-        return d.distance_km <= params.maxDistanceKm;
-      }
-      return true;
-    });
+    .filter((d) => (!params.maxDistanceKm || d.distance_km == null ? true : d.distance_km <= params.maxDistanceKm));
 }
 
-export function listPublicBloodDonationCamps() {
-  const db = getSqliteDb();
-  return db
+export async function listPublicBloodDonationCamps() {
+  const sb = sbAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from("blood_donation_camps")
+      .select("id, title, organizer_name, venue, city, district, state, pincode, camp_date, start_time, end_time, contact_phone, is_verified, is_demo_data")
+      .order("camp_date", { ascending: true });
+    return data ?? [];
+  }
+
+  return getSqliteDb()
     .prepare(
       `SELECT id, title, organizer_name, venue, city, district, state, pincode, camp_date, start_time, end_time, contact_phone, is_verified, is_demo_data
-       FROM blood_donation_camps
-       ORDER BY camp_date ASC`
+       FROM blood_donation_camps ORDER BY camp_date ASC`
     )
     .all();
 }
 
-export function listPublicProcessingCharges() {
-  const db = getSqliteDb();
-  return db
+export async function listPublicProcessingCharges() {
+  const sb = sbAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from("processing_charges")
+      .select(
+        `id, applicable_charge_inr, currency, regulatory_note, last_verified_date,
+         blood_banks!inner(centre_name, city, state, official_phone, verification_status, deleted_at, is_demo_data),
+         blood_components!inner(name)`
+      )
+      .eq("blood_banks.verification_status", "verified")
+      .is("blood_banks.deleted_at", null);
+
+    return (data ?? []).map((r) => {
+      const bb = r.blood_banks as unknown as Record<string, unknown>;
+      const bc = r.blood_components as unknown as Record<string, unknown>;
+      return {
+        id: r.id,
+        centre_name: bb.centre_name,
+        city: bb.city,
+        state: bb.state,
+        official_phone: bb.official_phone,
+        component_name: bc.name,
+        applicable_charge_inr: r.applicable_charge_inr,
+        currency: r.currency,
+        regulatory_note: r.regulatory_note,
+        last_verified_date: r.last_verified_date,
+        is_demo_data: bb.is_demo_data,
+      };
+    });
+  }
+
+  return getSqliteDb()
     .prepare(
       `SELECT pc.id, bb.centre_name, bb.city, bb.state, bb.official_phone, bc.name as component_name,
               pc.applicable_charge_inr, pc.currency, pc.regulatory_note, pc.last_verified_date, bb.is_demo_data
@@ -417,9 +565,18 @@ export function listPublicProcessingCharges() {
     .all();
 }
 
-export function listBloodComponents() {
-  const db = getSqliteDb();
-  return db
+export async function listBloodComponents() {
+  const sb = sbAdmin();
+  if (sb) {
+    const { data } = await sb
+      .from("blood_components")
+      .select("id, code, name, name_hi, description, typical_shelf_life_days")
+      .eq("is_active", true)
+      .order("is_standard", { ascending: false });
+    return data ?? [];
+  }
+
+  return getSqliteDb()
     .prepare("SELECT id, code, name, name_hi, description, typical_shelf_life_days FROM blood_components WHERE is_active = 1 ORDER BY is_standard DESC, name ASC")
     .all() as Array<{
     id: string;

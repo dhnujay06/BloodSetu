@@ -5,8 +5,8 @@ import { formatIndianDateTime } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-export default function AdminInventoryMonitorPage() {
-  const data = getAdminDashboardData();
+export default async function AdminInventoryMonitorPage() {
+  const data = await getAdminDashboardData();
   const rows = data.inventoryMonitor as Array<Record<string, unknown>>;
 
   return (

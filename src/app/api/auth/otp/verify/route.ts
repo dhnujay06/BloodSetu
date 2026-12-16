@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, user: result.user });
     }
 
-    const check = verifyOtpChallenge({
+    const check = await verifyOtpChallenge({
       mobileNumber: mobile,
       otp: parsed.data.otp,
       purpose: parsed.data.purpose,

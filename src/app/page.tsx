@@ -21,8 +21,8 @@ import { Button } from "@/components/ui/button";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const verifiedBanks = listVerifiedBloodBanks() as Array<{
+export default async function HomePage() {
+  const verifiedBanks = (await listVerifiedBloodBanks()) as Array<{
     id: string;
     centre_name: string;
     centre_type: string;
@@ -33,7 +33,7 @@ export default function HomePage() {
     is_demo_data: number;
   }>;
 
-  const upcomingCamps = listPublicBloodDonationCamps() as Array<{
+  const upcomingCamps = (await listPublicBloodDonationCamps()) as Array<{
     id: string;
     title: string;
     organizer_name: string;

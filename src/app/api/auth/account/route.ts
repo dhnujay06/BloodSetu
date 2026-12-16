@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid input" }, { status: 400 });
   }
 
-  updateUserProfile(user.id, parsed.data);
+  await updateUserProfile(user.id, parsed.data);
   return NextResponse.json({ ok: true });
 }
 

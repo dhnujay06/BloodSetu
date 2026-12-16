@@ -16,6 +16,6 @@ export async function POST(req: NextRequest) {
   const parsed = settingSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ ok: false, error: "Invalid setting" }, { status: 400 });
 
-  const res = updatePlatformSetting(user, parsed.data.key, parsed.data.value);
+  const res = await updatePlatformSetting(user, parsed.data.key, parsed.data.value);
   return NextResponse.json(res);
 }

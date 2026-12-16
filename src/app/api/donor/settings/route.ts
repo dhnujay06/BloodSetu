@@ -24,7 +24,7 @@ export async function GET() {
   const user = await getCurrentSessionUser();
   if (!user) return NextResponse.json({ ok: false, error: "Authentication required" }, { status: 401 });
   if (!user.roles.includes("donor")) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-  return NextResponse.json({ ok: true, ...getDonorDashboardData(user.id) });
+  return NextResponse.json({ ok: true, ...(await getDonorDashboardData(user.id)) });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -38,7 +38,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message || "Invalid input" }, { status: 400 });
   }
 
-  const res = updateDonorSettings(user.id, parsed.data);
+  const res = await updateDonorSettings(user.id, parsed.data);
   if (!res.ok) return NextResponse.json(res, { status: 400 });
   return NextResponse.json(res);
 }

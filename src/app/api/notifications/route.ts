@@ -9,7 +9,7 @@ import {
 export async function GET() {
   const user = await getCurrentSessionUser();
   if (!user) return NextResponse.json({ ok: false, error: "Authentication required" }, { status: 401 });
-  const data = getPatientDashboardData(user.id);
+  const data = await getPatientDashboardData(user.id);
   return NextResponse.json({ ok: true, notifications: data.notifications });
 }
 
@@ -19,11 +19,11 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json();
   if (body?.markAllRead) {
-    markUserNotificationsRead(user.id);
+    await markUserNotificationsRead(user.id);
     return NextResponse.json({ ok: true });
   }
   if (body?.preferences) {
-    updateNotificationPreferences(user.id, body.preferences);
+    await updateNotificationPreferences(user.id, body.preferences);
     return NextResponse.json({ ok: true });
   }
   return NextResponse.json({ ok: false, error: "No valid action provided" }, { status: 400 });
