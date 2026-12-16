@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 CREATE INDEX IF NOT EXISTS idx_profiles_mobile ON public.profiles(mobile_number) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_profiles_location ON public.profiles(state, district, city) WHERE deleted_at IS NULL;
 
+DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
 CREATE TRIGGER trg_profiles_updated_at
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS public.user_roles (
 
 CREATE INDEX IF NOT EXISTS idx_user_roles_user_id ON public.user_roles(user_id) WHERE is_active = TRUE;
 
+DROP TRIGGER IF EXISTS trg_user_roles_updated_at ON public.user_roles;
 CREATE TRIGGER trg_user_roles_updated_at
   BEFORE UPDATE ON public.user_roles
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -99,6 +101,7 @@ CREATE TABLE IF NOT EXISTS public.donors (
 CREATE INDEX IF NOT EXISTS idx_donors_blood_location ON public.donors(blood_group, state, district, pincode) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_donors_coords ON public.donors(approx_lat, approx_lng) WHERE deleted_at IS NULL;
 
+DROP TRIGGER IF EXISTS trg_donors_updated_at ON public.donors;
 CREATE TRIGGER trg_donors_updated_at
   BEFORE UPDATE ON public.donors
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -121,6 +124,7 @@ CREATE TABLE IF NOT EXISTS public.donor_availability (
 
 CREATE INDEX IF NOT EXISTS idx_donor_availability_active ON public.donor_availability(is_available, paused_until);
 
+DROP TRIGGER IF EXISTS trg_donor_availability_updated_at ON public.donor_availability;
 CREATE TRIGGER trg_donor_availability_updated_at
   BEFORE UPDATE ON public.donor_availability
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -142,6 +146,7 @@ CREATE TABLE IF NOT EXISTS public.donor_consent (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+DROP TRIGGER IF EXISTS trg_donor_consent_updated_at ON public.donor_consent;
 CREATE TRIGGER trg_donor_consent_updated_at
   BEFORE UPDATE ON public.donor_consent
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -165,6 +170,7 @@ CREATE TABLE IF NOT EXISTS public.donor_history (
 
 CREATE INDEX IF NOT EXISTS idx_donor_history_donor ON public.donor_history(donor_id, donation_date DESC);
 
+DROP TRIGGER IF EXISTS trg_donor_history_updated_at ON public.donor_history;
 CREATE TRIGGER trg_donor_history_updated_at
   BEFORE UPDATE ON public.donor_history
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -204,6 +210,7 @@ CREATE TABLE IF NOT EXISTS public.blood_banks (
 CREATE INDEX IF NOT EXISTS idx_blood_banks_location ON public.blood_banks(state, district, city, pincode) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_blood_banks_verification ON public.blood_banks(verification_status) WHERE deleted_at IS NULL;
 
+DROP TRIGGER IF EXISTS trg_blood_banks_updated_at ON public.blood_banks;
 CREATE TRIGGER trg_blood_banks_updated_at
   BEFORE UPDATE ON public.blood_banks
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -240,6 +247,7 @@ CREATE TABLE IF NOT EXISTS public.hospitals (
 
 CREATE INDEX IF NOT EXISTS idx_hospitals_location ON public.hospitals(state, district, city) WHERE deleted_at IS NULL;
 
+DROP TRIGGER IF EXISTS trg_hospitals_updated_at ON public.hospitals;
 CREATE TRIGGER trg_hospitals_updated_at
   BEFORE UPDATE ON public.hospitals
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -267,6 +275,7 @@ CREATE TABLE IF NOT EXISTS public.institution_documents (
 
 CREATE INDEX IF NOT EXISTS idx_inst_docs_bank ON public.institution_documents(blood_bank_id);
 
+DROP TRIGGER IF EXISTS trg_institution_documents_updated_at ON public.institution_documents;
 CREATE TRIGGER trg_institution_documents_updated_at
   BEFORE UPDATE ON public.institution_documents
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -313,6 +322,7 @@ CREATE TABLE IF NOT EXISTS public.blood_inventory (
 CREATE INDEX IF NOT EXISTS idx_blood_inventory_search ON public.blood_inventory(blood_group, component_id, availability_status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_blood_inventory_bank ON public.blood_inventory(blood_bank_id) WHERE deleted_at IS NULL;
 
+DROP TRIGGER IF EXISTS trg_blood_inventory_updated_at ON public.blood_inventory;
 CREATE TRIGGER trg_blood_inventory_updated_at
   BEFORE UPDATE ON public.blood_inventory
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -351,6 +361,7 @@ CREATE TABLE IF NOT EXISTS public.processing_charges (
   UNIQUE (blood_bank_id, component_id)
 );
 
+DROP TRIGGER IF EXISTS trg_processing_charges_updated_at ON public.processing_charges;
 CREATE TRIGGER trg_processing_charges_updated_at
   BEFORE UPDATE ON public.processing_charges
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -403,6 +414,7 @@ CREATE TABLE IF NOT EXISTS public.emergency_requests (
 CREATE INDEX IF NOT EXISTS idx_emergency_requests_status ON public.emergency_requests(status, blood_group, district) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_emergency_requests_user ON public.emergency_requests(requester_user_id, created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_emergency_requests_updated_at ON public.emergency_requests;
 CREATE TRIGGER trg_emergency_requests_updated_at
   BEFORE UPDATE ON public.emergency_requests
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -428,6 +440,7 @@ CREATE TABLE IF NOT EXISTS public.donor_responses (
 CREATE INDEX IF NOT EXISTS idx_donor_responses_donor ON public.donor_responses(donor_id, response_status);
 CREATE INDEX IF NOT EXISTS idx_donor_responses_request ON public.donor_responses(request_id, response_status);
 
+DROP TRIGGER IF EXISTS trg_donor_responses_updated_at ON public.donor_responses;
 CREATE TRIGGER trg_donor_responses_updated_at
   BEFORE UPDATE ON public.donor_responses
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -485,6 +498,7 @@ CREATE TABLE IF NOT EXISTS public.conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conversations_participants ON public.conversations(participant_a_user_id, participant_b_user_id);
 
+DROP TRIGGER IF EXISTS trg_conversations_updated_at ON public.conversations;
 CREATE TRIGGER trg_conversations_updated_at
   BEFORE UPDATE ON public.conversations
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -525,6 +539,7 @@ CREATE TABLE IF NOT EXISTS public.complaints (
 
 CREATE INDEX IF NOT EXISTS idx_complaints_status ON public.complaints(status, created_at DESC);
 
+DROP TRIGGER IF EXISTS trg_complaints_updated_at ON public.complaints;
 CREATE TRIGGER trg_complaints_updated_at
   BEFORE UPDATE ON public.complaints
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
