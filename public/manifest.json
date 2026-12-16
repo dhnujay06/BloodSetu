@@ -1,0 +1,16 @@
+{
+  "name": "BloodSetu",
+  "short_name": "BloodSetu",
+  "description": "Every Drop Connects a Life. India-focused blood bank availability and emergency donor connection platform.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#C62828",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
