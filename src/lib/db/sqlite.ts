@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 import bcrypt from "bcryptjs";
 import { STANDARD_BLOOD_COMPONENTS } from "@/lib/constants/blood";
 
 const globalForDb = globalThis as unknown as {
-  __bloodsetuDb?: DatabaseSync;
+  __bloodsetuDb?: DatabaseSyncType;
   __bloodsetuDbPath?: string;
 };
 
@@ -21,11 +22,15 @@ function resolveDbPath(): string {
   return path.join(dataDir, "bloodsetu.db");
 }
 
-export function getSqliteDb(): DatabaseSync {
+export function getSqliteDb(): DatabaseSyncType {
   const targetPath = resolveDbPath();
   if (globalForDb.__bloodsetuDb && globalForDb.__bloodsetuDbPath === targetPath) {
     return globalForDb.__bloodsetuDb;
   }
+
+  const req = createRequire(import.meta.url);
+  const sqliteModuleName = "node:" + "sqlite";
+  const { DatabaseSync } = req(sqliteModuleName) as { DatabaseSync: typeof DatabaseSyncType };
 
   const db = new DatabaseSync(targetPath);
   db.exec("PRAGMA foreign_keys = ON;");
@@ -52,7 +57,7 @@ export function resetSqliteDbForTests() {
   globalForDb.__bloodsetuDbPath = undefined;
 }
 
-function initSqliteSchema(db: DatabaseSync) {
+function initSqliteSchema(db: DatabaseSyncType) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS profiles (
       id TEXT PRIMARY KEY,
@@ -485,7 +490,7 @@ function initSqliteSchema(db: DatabaseSync) {
   `);
 }
 
-function seedDemoDataIfEmpty(db: DatabaseSync) {
+function seedDemoDataIfEmpty(db: DatabaseSyncType) {
   // Always ensure standard blood components exist
   const insertComp = db.prepare(`
     INSERT OR IGNORE INTO blood_components (id, code, name, name_hi, description, typical_shelf_life_days, is_standard, is_active)

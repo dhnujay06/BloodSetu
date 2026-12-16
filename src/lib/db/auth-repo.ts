@@ -98,20 +98,57 @@ export async function getUserRoles(userId: string): Promise<UserRole[]> {
 }
 
 export async function getCurrentSessionUser(): Promise<SessionUser | null> {
-  const token = await getSessionCookieToken();
-  if (!token) return null;
-  const payload = await verifySessionToken(token);
-  if (!payload?.sub) return null;
+  try {
+    const token = await getSessionCookieToken();
+    if (!token) return null;
+    const payload = await verifySessionToken(token);
+    if (!payload?.sub) return null;
 
-  const sb = sbAdmin();
-  if (sb) {
-    const { data: user } = await sb
-      .from("profiles")
-      .select("id, full_name, mobile_number, email, preferred_language, is_active, is_suspended, is_demo_data, deleted_at")
-      .eq("id", payload.sub)
-      .maybeSingle();
+    const sb = sbAdmin();
+    if (sb) {
+      const { data: user } = await sb
+        .from("profiles")
+        .select("id, full_name, mobile_number, email, preferred_language, is_active, is_suspended, is_demo_data, deleted_at")
+        .eq("id", payload.sub)
+        .maybeSingle();
+
+      if (!user || !user.is_active || user.is_suspended || user.deleted_at) return null;
+      const roles = await getUserRoles(user.id);
+      if (roles.length === 0) return null;
+
+      return {
+        id: user.id,
+        full_name: user.full_name,
+        mobile_number: user.mobile_number,
+        email: user.email,
+        roles,
+        preferred_language: (user.preferred_language as "en" | "hi") || "en",
+        is_demo_data: Boolean(user.is_demo_data),
+      };
+    }
+
+    const db = getSqliteDb();
+    const user = db
+      .prepare(
+        `SELECT id, full_name, mobile_number, email, preferred_language, is_active, is_suspended, is_demo_data, deleted_at
+         FROM profiles WHERE id = ?`
+      )
+      .get(payload.sub) as
+      | {
+          id: string;
+          full_name: string;
+          mobile_number: string | null;
+          email: string | null;
+          preferred_language: "en" | "hi";
+          is_active: number;
+          is_suspended: number;
+          is_demo_data: number;
+          deleted_at: string | null;
+        }
+      | undefined;
 
     if (!user || !user.is_active || user.is_suspended || user.deleted_at) return null;
+
     const roles = await getUserRoles(user.id);
     if (roles.length === 0) return null;
 
@@ -121,45 +158,12 @@ export async function getCurrentSessionUser(): Promise<SessionUser | null> {
       mobile_number: user.mobile_number,
       email: user.email,
       roles,
-      preferred_language: (user.preferred_language as "en" | "hi") || "en",
+      preferred_language: user.preferred_language,
       is_demo_data: Boolean(user.is_demo_data),
     };
+  } catch {
+    return null;
   }
-
-  const db = getSqliteDb();
-  const user = db
-    .prepare(
-      `SELECT id, full_name, mobile_number, email, preferred_language, is_active, is_suspended, is_demo_data, deleted_at
-       FROM profiles WHERE id = ?`
-    )
-    .get(payload.sub) as
-    | {
-        id: string;
-        full_name: string;
-        mobile_number: string | null;
-        email: string | null;
-        preferred_language: "en" | "hi";
-        is_active: number;
-        is_suspended: number;
-        is_demo_data: number;
-        deleted_at: string | null;
-      }
-    | undefined;
-
-  if (!user || !user.is_active || user.is_suspended || user.deleted_at) return null;
-
-  const roles = await getUserRoles(user.id);
-  if (roles.length === 0) return null;
-
-  return {
-    id: user.id,
-    full_name: user.full_name,
-    mobile_number: user.mobile_number,
-    email: user.email,
-    roles,
-    preferred_language: user.preferred_language,
-    is_demo_data: Boolean(user.is_demo_data),
-  };
 }
 
 export async function createOtpChallenge(params: {

@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const verifiedBanks = (await listVerifiedBloodBanks()) as Array<{
+  let verifiedBanks: Array<{
     id: string;
     centre_name: string;
     centre_type: string;
@@ -31,9 +31,9 @@ export default async function HomePage() {
     state: string;
     operating_hours: string;
     is_demo_data: number;
-  }>;
+  }> = [];
 
-  const upcomingCamps = (await listPublicBloodDonationCamps()) as Array<{
+  let upcomingCamps: Array<{
     id: string;
     title: string;
     organizer_name: string;
@@ -44,7 +44,15 @@ export default async function HomePage() {
     start_time: string;
     end_time: string;
     is_demo_data: number;
-  }>;
+  }> = [];
+
+  let dbConfigError: string | null = null;
+  try {
+    verifiedBanks = (await listVerifiedBloodBanks()) as typeof verifiedBanks;
+    upcomingCamps = (await listPublicBloodDonationCamps()) as typeof upcomingCamps;
+  } catch (err) {
+    dbConfigError = err instanceof Error ? err.message : "Database configuration required";
+  }
 
   const faqs = [
     {
@@ -67,6 +75,12 @@ export default async function HomePage() {
 
   return (
     <div>
+      {dbConfigError && (
+        <div className="border-b border-amber-300 bg-amber-50 px-4 py-3 text-center text-xs font-medium text-amber-900">
+          Database setup pending: Configure <code>NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
+          <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, and <code>SUPABASE_SERVICE_ROLE_KEY</code> in Vercel Environment Variables.
+        </div>
+      )}
       {/* HERO SECTION */}
       <section className="relative overflow-hidden border-b border-slate-200 bg-gradient-to-br from-white via-red-50/40 to-slate-50 py-14 lg:py-20 dark:border-slate-800 dark:from-slate-950 dark:via-red-950/10 dark:to-slate-900">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
